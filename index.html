@@ -6616,10 +6616,39 @@ function an_yearBind(){
   });
 }
 
+/* روند ماهانه‌ی نفرات، کارکرد (نفر-ساعت) و اضافه‌کاری — همان محاسبه‌ی شاخص «اضافه‌کار» با تنظیمات همان ماه */
+function trendManpower_(){
+  return allMonthKeys().slice().sort().map(mk=>{
+    const r = withMonthSettings_(mk, ()=>pk_ot_(an_monthM(mk)));
+    if(!r.days.length) return null;
+    const hcSum = r.T.normal.hc + r.T.off.hc;
+    return { key:mk, n:r.days.length, offDays:r.T.off.days, hc:hcSum / r.days.length, mh:r.mh, ot:r.ot, reg:r.mh - r.ot, share:r.share, reg8:r.reg };
+  }).filter(Boolean);
+}
+function trendManpowerHtml_(MP){
+  if(!MP.length) return '';
+  const rows = MP.map(m=>`<tr><td><b>${esc(monthLabel(m.key))}</b></td><td class="num">${fmt(m.n,0)}</td><td class="num">${fmt(m.hc,1)}</td><td class="num">${fmt(m.mh,0)}</td><td class="num">${fmt(m.reg,0)}</td><td class="num" style="color:#ffb968;">${fmt(m.ot,0)}</td><td class="num">${m.share===null?'—':pct(m.share,1)}</td></tr>`).join('');
+  return `<div class="card" style="margin-bottom:16px;"><h3>روند ماهانه‌ی نفرات، کارکرد و اضافه‌کاری <span class="muted">کارکرد = نفرات روزانه × ساعت شیفت (نفر-ساعت)؛ اضافه‌کاری = ساعت بیش از ${fmt(MP[MP.length-1].reg8,0)} ساعت عادیِ روز کاری + کل ساعت روزهای تعطیل</span></h3>
+    <div class="chart-box" style="height:340px;"><canvas id="chTrendManpower"></canvas></div>
+    <div class="table-wrap" style="margin-top:12px;"><table><thead><tr><th>ماه</th><th class="num">روز ثبت‌شده</th><th class="num">میانگین نفرات در روز</th><th class="num">کارکرد (نفر-ساعت)</th><th class="num">عادی</th><th class="num">اضافه‌کاری</th><th class="num">سهم اضافه‌کاری</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${MP.length < 3 ? '<div class="hint" style="margin-top:8px;">با ثبت ماه‌های بیشتر، روند دقیق‌تر می‌شود.</div>' : ''}</div>`;
+}
+function trendManpowerChart_(MP){
+  if(!MP.length || !document.getElementById('chTrendManpower')) return;
+  mkChart('chTrendManpower', { type:'bar', data:{ labels:MP.map(m=>monthLabel(m.key)), datasets:[
+      { type:'bar', label:'کارکرد عادی (نفر-ساعت)', data:MP.map(m=>Math.round(m.reg)), backgroundColor:'#4c8dff', borderRadius:4, stack:'mh', yAxisID:'y', order:2, noLabel:true },
+      { type:'bar', label:'اضافه‌کاری (نفر-ساعت)', data:MP.map(m=>Math.round(m.ot)), backgroundColor:'#ff9d42', borderRadius:4, stack:'mh', yAxisID:'y', order:2, noLabel:true },
+      { type:'line', label:'میانگین نفرات در روز', data:MP.map(m=>Math.round(m.hc*10)/10), borderColor:'#2fd9c4', backgroundColor:'#2fd9c4', borderWidth:2.5, pointRadius:4, tension:.25, yAxisID:'y2', order:1 }
+    ] },
+    options:{ responsive:true, maintainAspectRatio:false, interaction:{ mode:'index', intersect:false },
+      plugins:{ legend:{ display:true, position:'top' }, tooltip:{ rtl:true, callbacks:{ afterBody:items=>{ const m = MP[items[0].dataIndex]; return m ? ['کارکرد کل: '+fmt(m.mh,0)+' نفر-ساعت', 'سهم اضافه‌کاری: '+(m.share===null?'—':pct(m.share,1)), 'روز ثبت‌شده: '+m.n] : []; } } } },
+      scales:{ x:{ stacked:true, grid:{ display:false } }, y:{ stacked:true, beginAtZero:true, grid:{ color:'rgba(255,255,255,.05)' }, title:{ display:true, text:'نفر-ساعت', color:'#7c8aa5', font:{ size:10 } } },
+        y2:{ position:'right', beginAtZero:true, grid:{ display:false }, title:{ display:true, text:'نفر', color:'#7c8aa5', font:{ size:10 } } } } } });
+}
 function renderTrend(){
   const view = document.getElementById('view');
   const keys = an_monthsWithData();
-  const S = keys.map(an_monthSummary);
+  const S = keys.map(an_monthSummary), MP = trendManpower_();;
   if(!S.length){ view.innerHTML = renderMonthBar() + an_emptyCard('هنوز داده‌ای برای ساخت روند ماهانه ثبت نشده است.'); bindMonthBar(); return; }
   const cur = S.find(s=>s.mk===DB.meta.activeMonth) || S[S.length-1];
   const curIdx = S.indexOf(cur);
@@ -6702,10 +6731,12 @@ function renderTrend(){
     <div class="card"><h3>OEE و اجزای آن</h3><div class="chart-box"><canvas id="chAnOee"></canvas></div></div>
   </div>
 
+  ${trendManpowerHtml_(MP)}
+
   <div class="card"><h3>امتیازنامه ماهانه <span class="muted">(سبز = بهترین ماه هر شاخص، قرمز = ضعیف‌ترین)</span></h3>${scoreHtml}
     ${S.length<3? '<div class="hint" style="margin-top:10px;">با ثبت ماه‌های بیشتر، خط روند و مقایسه‌ها دقیق‌تر می‌شوند.</div>':''}</div>`;
 
-  bindMonthBar(); an_addPrintBtn('روند ماهانه تولید، ارسال و شاخص‌ها'); an_yearBind();
+  bindMonthBar(); an_addPrintBtn('روند ماهانه تولید، ارسال و شاخص‌ها'); an_yearBind(); trendManpowerChart_(MP);
 
   /* اسپارک‌لاین‌ها */
   tiles.forEach(t=>{
