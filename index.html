@@ -6619,10 +6619,13 @@ function an_yearBind(){
 /* روند ماهانه‌ی نفرات، کارکرد (نفر-ساعت) و اضافه‌کاری — همان محاسبه‌ی شاخص «اضافه‌کار» با تنظیمات همان ماه */
 function trendManpower_(){
   return allMonthKeys().slice().sort().map(mk=>{
-    const r = withMonthSettings_(mk, ()=>pk_ot_(an_monthM(mk)));
+    const M = an_monthM(mk), r = withMonthSettings_(mk, ()=>pk_ot_(M));
     if(!r.days.length) return null;
-    const hcSum = r.T.normal.hc + r.T.off.hc;
-    return { key:mk, n:r.days.length, offDays:r.T.off.days, hc:hcSum / r.days.length, mh:r.mh, ot:r.ot, reg:r.mh - r.ot, share:r.share, reg8:r.reg };
+    const hcSum = r.T.normal.hc + r.T.off.hc, shipOf = e=>Object.values(e.ship || {}).reduce((a,v)=>a + (+v || 0), 0);
+    const shipM = r.days.reduce((a,x)=>a + shipOf(x.e), 0);                               // ارسالِ همان روزهایی که نفرات ثبت شده (مبنای نسبت‌ها)
+    const shipAll = M.daily.reduce((a,e)=>a + shipOf(e), 0), withData = M.daily.filter(an_dayHasData).length;
+    return { key:mk, n:r.days.length, offDays:r.T.off.days, hc:hcSum / r.days.length, mh:r.mh, ot:r.ot, reg:r.mh - r.ot, share:r.share, reg8:r.reg,
+      ship:shipAll, shipM, out:r.out, shipPer: r.mh > 0 ? shipM / r.mh : null, outPer: r.mh > 0 ? r.out / r.mh : null, cover: withData ? r.days.length / withData : null };
   }).filter(Boolean);
 }
 function trendManpowerHtml_(MP){
@@ -6644,6 +6647,33 @@ function trendManpowerChart_(MP){
       plugins:{ legend:{ display:true, position:'top' }, tooltip:{ rtl:true, callbacks:{ afterBody:items=>{ const m = MP[items[0].dataIndex]; return m ? ['کارکرد کل: '+fmt(m.mh,0)+' نفر-ساعت', 'سهم اضافه‌کاری: '+(m.share===null?'—':pct(m.share,1)), 'روز ثبت‌شده: '+m.n] : []; } } } },
       scales:{ x:{ stacked:true, grid:{ display:false } }, y:{ stacked:true, beginAtZero:true, grid:{ color:'rgba(255,255,255,.05)' }, title:{ display:true, text:'نفر-ساعت', color:'#7c8aa5', font:{ size:10 } } },
         y2:{ position:'right', beginAtZero:true, grid:{ display:false }, title:{ display:true, text:'نفر', color:'#7c8aa5', font:{ size:10 } } } } } });
+}
+function trendShipRelHtml_(MP){
+  if(!MP.length) return '';
+  const rows = MP.map(m=>`<tr><td><b>${esc(monthLabel(m.key))}</b></td><td class="num">${fmt(m.mh,0)}</td><td class="num">${fmt(m.ship,0)}</td><td class="num"><b>${m.shipPer===null?'—':fmt(m.shipPer,1)}</b></td><td class="num">${m.outPer===null?'—':fmt(m.outPer,1)}</td><td class="num" style="${m.cover!==null && m.cover<0.9?'color:#ffcf5c;':''}">${m.cover===null?'—':pct(m.cover,0)}${m.cover!==null && m.cover<0.9?' ⚠':''}</td></tr>`).join('');
+  const weak = MP.filter(m=>m.cover!==null && m.cover < 0.9).map(m=>monthLabel(m.key));
+  return `<div class="card" style="margin-bottom:16px;"><h3>رابطه‌ی کارکرد و ارسال <span class="muted">کارکرد = نفر-ساعت؛ ارسال = جمع ارسال ماه (قطعه)؛ نسبت‌ها فقط روی روزهایی حساب شده که نفرات ثبت شده</span></h3>
+    <div class="grid grid-2">
+      <div><div class="hint" style="margin-bottom:6px;">کارکرد (خط) در برابر ارسال (ستون)</div><div class="chart-box" style="height:320px;"><canvas id="chTrendShipMh"></canvas></div></div>
+      <div><div class="hint" style="margin-bottom:6px;">قطعه به ازای هر نفر-ساعت: ارسال و تولید</div><div class="chart-box" style="height:320px;"><canvas id="chTrendShipPer"></canvas></div></div>
+    </div>
+    <div class="table-wrap" style="margin-top:12px;"><table><thead><tr><th>ماه</th><th class="num">کارکرد (نفر-ساعت)</th><th class="num">ارسال (قطعه)</th><th class="num">ارسال به ازای هر نفر-ساعت</th><th class="num">تولید به ازای هر نفر-ساعت</th><th class="num">روزهای دارای نفرات</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="hint" style="margin-top:8px; line-height:1.9;">ارسال معمولاً با تأخیر نسبت به تولید انجام می‌شود، پس «ارسال به ازای نفر-ساعت» ممکن است از «تولید به ازای نفر-ساعت» کمتر یا بیشتر باشد؛ گپ بین این دو همان انباشت یا تخلیه‌ی موجودی است.${weak.length ? ' ماه‌های ' + weak.map(esc).join('، ') + ': برای بخشی از روزها نفرات ثبت نشده (⚠)، پس نسبت‌هایشان کم‌دقت‌تر است.' : ''}${MP.length < 4 ? ' با ماه‌های بیشتر، رابطه‌ی آماری (همبستگی) معنادارتر می‌شود؛ با کمتر از چند ماه فقط روند را بخوانید.' : ''}</div></div>`;
+}
+function trendShipRelChart_(MP){
+  if(!MP.length) return;
+  const labels = MP.map(m=>monthLabel(m.key));
+  if(document.getElementById('chTrendShipMh')) mkChart('chTrendShipMh', { type:'bar', data:{ labels, datasets:[
+      { type:'bar', label:'ارسال (قطعه)', data:MP.map(m=>Math.round(m.ship)), backgroundColor:'#ff9d42', borderRadius:5, maxBarThickness:54, yAxisID:'y', order:2 },
+      { type:'line', label:'کارکرد (نفر-ساعت)', data:MP.map(m=>Math.round(m.mh)), borderColor:'#4c8dff', backgroundColor:'#4c8dff', borderWidth:2.5, pointRadius:4, tension:.2, yAxisID:'y2', order:1, noLabel:true } ] },
+    options:{ responsive:true, maintainAspectRatio:false, interaction:{ mode:'index', intersect:false }, plugins:{ legend:{ display:true, position:'top' } },
+      scales:{ x:{ grid:{ display:false } }, y:{ beginAtZero:true, grid:{ color:'rgba(255,255,255,.05)' }, title:{ display:true, text:'ارسال (قطعه)', color:'#7c8aa5', font:{ size:10 } } },
+        y2:{ position:'right', beginAtZero:true, grid:{ display:false }, title:{ display:true, text:'کارکرد (نفر-ساعت)', color:'#7c8aa5', font:{ size:10 } } } } } });
+  if(document.getElementById('chTrendShipPer')) mkChart('chTrendShipPer', { type:'bar', data:{ labels, datasets:[
+      { type:'bar', label:'ارسال به ازای هر نفر-ساعت', data:MP.map(m=>m.shipPer===null?null:Math.round(m.shipPer*10)/10), backgroundColor:'#ff9d42', borderRadius:5, maxBarThickness:46, order:2 },
+      { type:'line', label:'تولید به ازای هر نفر-ساعت', data:MP.map(m=>m.outPer===null?null:Math.round(m.outPer*10)/10), borderColor:'#2fd9c4', backgroundColor:'#2fd9c4', borderWidth:2.5, pointRadius:4, tension:.2, order:1, noLabel:true } ] },
+    options:{ responsive:true, maintainAspectRatio:false, interaction:{ mode:'index', intersect:false }, plugins:{ legend:{ display:true, position:'top' } },
+      scales:{ x:{ grid:{ display:false } }, y:{ beginAtZero:true, grid:{ color:'rgba(255,255,255,.05)' }, title:{ display:true, text:'قطعه / نفر-ساعت', color:'#7c8aa5', font:{ size:10 } } } } } });
 }
 function renderTrend(){
   const view = document.getElementById('view');
@@ -6733,10 +6763,12 @@ function renderTrend(){
 
   ${trendManpowerHtml_(MP)}
 
+  ${trendShipRelHtml_(MP)}
+
   <div class="card"><h3>امتیازنامه ماهانه <span class="muted">(سبز = بهترین ماه هر شاخص، قرمز = ضعیف‌ترین)</span></h3>${scoreHtml}
     ${S.length<3? '<div class="hint" style="margin-top:10px;">با ثبت ماه‌های بیشتر، خط روند و مقایسه‌ها دقیق‌تر می‌شوند.</div>':''}</div>`;
 
-  bindMonthBar(); an_addPrintBtn('روند ماهانه تولید، ارسال و شاخص‌ها'); an_yearBind(); trendManpowerChart_(MP);
+  bindMonthBar(); an_addPrintBtn('روند ماهانه تولید، ارسال و شاخص‌ها'); an_yearBind(); trendManpowerChart_(MP); trendShipRelChart_(MP);
 
   /* اسپارک‌لاین‌ها */
   tiles.forEach(t=>{
