@@ -191,6 +191,12 @@ button{font-family:inherit;}
 .cv-time .sec{font-size:.46em; color:#2fd9c4; text-shadow:0 0 16px rgba(47,217,196,.55); margin-inline-start:.28em; align-self:flex-start; margin-top:.12em; display:flex;}
 .cv-date{font-size:clamp(14px, 1.5vw, 20px); color:#a9b8d6; margin-top:8px; font-weight:700; letter-spacing:.02em;}
 @keyframes cvBlink{50%{opacity:.18;}}
+.cv-clock{position:relative;}
+.cv-fs-btn{position:absolute; top:8px; inset-inline-end:10px; width:34px; height:34px; border-radius:10px; border:1px solid rgba(122,167,255,.32); background:rgba(8,14,28,.55); color:#a9b8d6; font-size:18px; line-height:1; cursor:pointer; transition:.15s;}
+.cv-fs-btn:hover{color:#fff; border-color:#7aa7ff; background:rgba(76,141,255,.25);}
+body.fs-on .sidebar, body.fs-on .topbar{display:none !important;}
+body.fs-on .cv-time{font-size:clamp(64px, 9.5vw, 170px);}
+body.fs-on .cv-date{font-size:clamp(18px, 2vw, 30px);}
 @media print{.cv-clock{display:none;}}
 @keyframes bootspin{to{transform:rotate(360deg)}} .boot-spin{width:22px;height:22px;border:3px solid rgba(147,164,195,.25);border-top-color:#4c8dff;border-radius:50%;animation:bootspin .8s linear infinite;display:inline-block;}
 @keyframes pulse{ 0%,100%{opacity:1} 50%{opacity:.35} }
@@ -5099,13 +5105,31 @@ function execActionSummary_(M){
 
 function coverClockTick_(){
   const el = document.getElementById('cvClock');
-  if(!el){ if(coverClockTimer){ clearInterval(coverClockTimer); coverClockTimer = null; } return; }   // از صفحه‌ی نمایشگر خارج شده‌ایم
+  if(!el){ if(coverClockTimer){ clearInterval(coverClockTimer); coverClockTimer = null; } document.body.classList.remove('fs-on'); return; }   // از صفحه‌ی نمایشگر خارج شده‌ایم
   const n = new Date(), p = v=>String(v).padStart(2,'0'), hh = p(n.getHours()), mm = p(n.getMinutes()), ss = p(n.getSeconds());
   const set = (id, v)=>{ const e = document.getElementById(id); if(e && e.textContent !== v) e.textContent = v; };
   set('cvH1',hh[0]); set('cvH2',hh[1]); set('cvM1',mm[0]); set('cvM2',mm[1]); set('cvS1',ss[0]); set('cvS2',ss[1]);
   const today = todayJalaliStr(); set('cvDate', (weekdayFromJalali(today) || '') + ' ' + today);
 }
-function coverClockStart_(){ if(coverClockTimer) clearInterval(coverClockTimer); coverClockTick_(); coverClockTimer = setInterval(coverClockTick_, 1000); }
+function coverFsOn_(){ return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function coverSyncFs_(){
+  const on = coverFsOn_(); document.body.classList.toggle('fs-on', on);
+  const b = document.getElementById('cvFs'); if(b){ b.textContent = on ? '✕' : '⛶'; b.title = on ? 'خروج از تمام‌صفحه (Esc)' : 'تمام‌صفحه'; b.setAttribute('aria-label', b.title); }
+}
+function coverToggleFs_(){
+  const de = document.documentElement;
+  try{
+    if(coverFsOn_()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else (de.requestFullscreen || de.webkitRequestFullscreen).call(de);
+  }catch(e){ toast('مرورگر اجازه‌ی تمام‌صفحه نداد.', 'err'); }
+}
+function coverClockStart_(){
+  if(coverClockTimer) clearInterval(coverClockTimer); coverClockTick_(); coverClockTimer = setInterval(coverClockTick_, 1000);
+  const b = document.getElementById('cvFs'), de = document.documentElement;
+  if(b){ if(!(de.requestFullscreen || de.webkitRequestFullscreen)) b.style.display = 'none'; else b.onclick = coverToggleFs_; }
+  if(!window.__cvFsBound){ window.__cvFsBound = true; document.addEventListener('fullscreenchange', coverSyncFs_); document.addEventListener('webkitfullscreenchange', coverSyncFs_); }
+  coverSyncFs_();
+}
 function renderCover(){
   if(coverClockTimer){ clearInterval(coverClockTimer); coverClockTimer = null; }
   const X = execSnapshot_(), K = X.K, M = X.M, rows = X.rows;
@@ -5162,6 +5186,7 @@ function renderCover(){
         <div style="font-size:12.5px; color:#8b98b5; margin-top:2px;">${esc(currentLineName())} — ${esc(monthLabel(DB.meta.activeMonth))}</div>
       </div>
       <div class="cv-clock" id="cvClock" role="timer" aria-label="ساعت و تاریخ امروز">
+        <button type="button" class="cv-fs-btn no-print" id="cvFs" title="تمام‌صفحه" aria-label="تمام‌صفحه">⛶</button>
         <div class="cv-time"><span class="d" id="cvH1">-</span><span class="d" id="cvH2">-</span><span class="colon">:</span><span class="d" id="cvM1">-</span><span class="d" id="cvM2">-</span><span class="sec"><span class="colon">:</span><span class="d" id="cvS1">-</span><span class="d" id="cvS2">-</span></span></div>
         <div class="cv-date" id="cvDate"></div>
       </div>
