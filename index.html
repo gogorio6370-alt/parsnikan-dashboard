@@ -183,6 +183,15 @@ button{font-family:inherit;}
 @media (max-width:1000px){ .sx-body{grid-template-columns:minmax(0,1fr);} .sx-cats{display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr));} .sx-cat.all{grid-column:1/-1;} .sx-stats{grid-template-columns:repeat(2,minmax(0,1fr));} }
 @media (max-width:640px){ .sx-cats{grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;} .sx-cat{padding:10px; gap:5px 8px;} .sx-cat-name{font-size:12.5px;} .sx-cat-num{font-size:13.5px;} .sx-rowh{display:none;} .sx-row{grid-template-columns:22px 1fr 54px 28px; grid-template-areas:'rk nm n1 ex' 'bar bar bar bar';} .sx-row .rk{grid-area:rk;} .sx-row .nm{grid-area:nm;} .sx-row .sx-hrs{grid-area:bar;} .sx-row .c-share,.sx-row .c-cum{display:none;} .sx-row .c-ev{grid-area:n1;} .sx-row .sx-exp{grid-area:ex;} .sx-evh{display:none;} .sx-ev{grid-template-columns:1fr 60px;} .sx-ev .dt{grid-column:1/-1;} .sx-ev .st{display:none;} }
 @media print{ .sx-ctrls,.sx-menu,.sx-tabs button:not(.on){display:none;} }
+/* ===== ساعت دیجیتال بزرگ نمایشگر مدیریتی ===== */
+.cv-clock{margin-inline-start:auto; text-align:center; padding:10px 26px 12px; border-radius:20px; background:linear-gradient(180deg, rgba(76,141,255,.14), rgba(8,14,28,.55)); border:1px solid rgba(122,167,255,.32); box-shadow:0 0 44px -14px rgba(76,141,255,.6), inset 0 1px 0 rgba(255,255,255,.06);}
+.cv-time{direction:ltr; display:flex; align-items:center; justify-content:center; font-size:clamp(48px, 6.6vw, 104px); font-weight:800; line-height:1; color:#eaf2ff; text-shadow:0 0 24px rgba(76,141,255,.6); user-select:none;}
+.cv-time .d{display:inline-block; width:.64em; text-align:center;}
+.cv-time .colon{width:.34em; text-align:center; animation:cvBlink 1s steps(1) infinite; color:#7aa7ff;}
+.cv-time .sec{font-size:.46em; color:#2fd9c4; text-shadow:0 0 16px rgba(47,217,196,.55); margin-inline-start:.28em; align-self:flex-start; margin-top:.12em; display:flex;}
+.cv-date{font-size:clamp(14px, 1.5vw, 20px); color:#a9b8d6; margin-top:8px; font-weight:700; letter-spacing:.02em;}
+@keyframes cvBlink{50%{opacity:.18;}}
+@media print{.cv-clock{display:none;}}
 @keyframes bootspin{to{transform:rotate(360deg)}} .boot-spin{width:22px;height:22px;border:3px solid rgba(147,164,195,.25);border-top-color:#4c8dff;border-radius:50%;animation:bootspin .8s linear infinite;display:inline-block;}
 @keyframes pulse{ 0%,100%{opacity:1} 50%{opacity:.35} }
 
@@ -5088,6 +5097,15 @@ function execActionSummary_(M){
   return { open: open.length, overdue, waiting: acBuildSuggestions_(M).length };
 }
 
+function coverClockTick_(){
+  const el = document.getElementById('cvClock');
+  if(!el){ if(coverClockTimer){ clearInterval(coverClockTimer); coverClockTimer = null; } return; }   // از صفحه‌ی نمایشگر خارج شده‌ایم
+  const n = new Date(), p = v=>String(v).padStart(2,'0'), hh = p(n.getHours()), mm = p(n.getMinutes()), ss = p(n.getSeconds());
+  const set = (id, v)=>{ const e = document.getElementById(id); if(e && e.textContent !== v) e.textContent = v; };
+  set('cvH1',hh[0]); set('cvH2',hh[1]); set('cvM1',mm[0]); set('cvM2',mm[1]); set('cvS1',ss[0]); set('cvS2',ss[1]);
+  const today = todayJalaliStr(); set('cvDate', (weekdayFromJalali(today) || '') + ' ' + today);
+}
+function coverClockStart_(){ if(coverClockTimer) clearInterval(coverClockTimer); coverClockTick_(); coverClockTimer = setInterval(coverClockTick_, 1000); }
 function renderCover(){
   if(coverClockTimer){ clearInterval(coverClockTimer); coverClockTimer = null; }
   const X = execSnapshot_(), K = X.K, M = X.M, rows = X.rows;
@@ -5137,11 +5155,15 @@ function renderCover(){
   const panel = 'background:linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.02)); border:1px solid rgba(255,255,255,.09); border-radius:18px; padding:18px 20px; margin-bottom:14px;';
   document.getElementById('view').innerHTML = renderMonthBar() + `
   <div class="exec-page" style="padding:20px 20px 22px; border-radius:22px; background:radial-gradient(1200px 500px at 50% -10%, rgba(76,141,255,.16), transparent), linear-gradient(180deg, #0a1120 0%, #0d1730 55%, #0a1120 100%); border:1px solid rgba(255,255,255,.08); box-shadow:0 20px 60px rgba(0,0,0,.4);">
-    <div class="exec-head" style="display:flex; align-items:center; gap:14px; margin-bottom:18px;">
+    <div class="exec-head" style="display:flex; align-items:center; gap:14px; margin-bottom:18px; flex-wrap:wrap;">
       <div style="width:56px; height:56px; border-radius:14px; background:#fff; padding:5px; flex:0 0 auto;"><img src="${COVER_LOGO_DATA_}" alt="" style="width:100%; height:100%; object-fit:contain;"></div>
       <div>
         <div style="font-size:20px; font-weight:900; color:#fff;">وضعیت واحد — گزارش مدیریت ارشد</div>
         <div style="font-size:12.5px; color:#8b98b5; margin-top:2px;">${esc(currentLineName())} — ${esc(monthLabel(DB.meta.activeMonth))}</div>
+      </div>
+      <div class="cv-clock" id="cvClock" role="timer" aria-label="ساعت و تاریخ امروز">
+        <div class="cv-time"><span class="d" id="cvH1">-</span><span class="d" id="cvH2">-</span><span class="colon">:</span><span class="d" id="cvM1">-</span><span class="d" id="cvM2">-</span><span class="sec"><span class="colon">:</span><span class="d" id="cvS1">-</span><span class="d" id="cvS2">-</span></span></div>
+        <div class="cv-date" id="cvDate"></div>
       </div>
     </div>
 
@@ -5183,7 +5205,7 @@ function renderCover(){
     </div>
   </div>`;
 
-  bindMonthBar(); an_addPrintBtn('گزارش مدیریت ارشد — وضعیت واحد');
+  bindMonthBar(); an_addPrintBtn('گزارش مدیریت ارشد — وضعیت واحد'); coverClockStart_();
 
   // ---- نمودار مسیر تجمعی: واقعی، مسیر لازم (بر پایه‌ی روزهای کاری)، پیش‌بینی، و خط برنامه
   if(X.lastDate && X.plan){
