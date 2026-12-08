@@ -7335,6 +7335,26 @@ function renderFlowmap(){
   }
 }
 
+// کارت «تولید و ارسال امروز»: چقدر تولید شد، چقدر ارسال شد و ارسال چند درصد تولید بود (+ از ابتدای ماه و ۷ روز اخیر)
+function shipTodayCardHtml_(rows){
+  if(!rows.length) return '';
+  const pOf = (a,b)=> b > 0 ? a/b : null, colOf = p => p === null ? '#93a4c3' : (p >= 1 ? '#2fd9c4' : '#ff9d42');
+  const t = rows[rows.length-1], prod = allLinesTotal(t), ship = shipTotal(t), dp = pOf(ship, prod);
+  const mProd = rows.reduce((a,e)=>a + allLinesTotal(e), 0), mShip = rows.reduce((a,e)=>a + shipTotal(e), 0), mp = pOf(mShip, mProd);
+  const big = (lbl, val, col, sub) => `<div style="text-align:center; min-width:0;"><div class="hint" style="margin:0 0 4px;">${lbl}</div><div style="font-size:34px; font-weight:800; line-height:1.15; color:${col}; font-variant-numeric:tabular-nums;">${val}</div>${sub ? `<div class="hint" style="margin:4px 0 0;">${sub}</div>` : ''}</div>`;
+  const bar = p => `<div style="height:10px; background:rgba(255,255,255,.07); border-radius:8px; overflow:hidden; margin:12px 0 4px;"><div style="height:100%; width:${p === null ? 0 : Math.min(p,1)*100}%; background:${colOf(p)}; border-radius:8px; transition:width .35s;"></div></div>`;
+  const wk = rows.slice(-7).reverse().map(r=>{ const rp = allLinesTotal(r), rs = shipTotal(r), q = pOf(rs, rp); return `<tr><td>${esc(r.date)}${moonSuffix_(r)}</td><td class="num">${fmt(rp,0)}</td><td class="num">${fmt(rs,0)}</td><td class="num" style="color:${colOf(q)}; font-weight:700;">${q === null ? '—' : pct(q,1)}</td></tr>`; }).join('');
+  const diff = mProd - mShip;
+  return `<div class="card" style="margin-bottom:12px;">
+    <div class="flexbar"><h3 style="margin:0;">📦 تولید و ارسال امروز — ${esc(t.date)}</h3><span class="hint" style="margin:0;">درصد = ارسال ÷ تولید همان روز؛ ارسالِ ثبت‌نشده صفر حساب می‌شود</span></div>
+    <div style="display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:14px; margin-top:12px;">
+      ${big('تولید امروز', fmt(prod,0) + ' <span style="font-size:14px; font-weight:600; color:var(--text-mute);">قطعه</span>', '#4c8dff')}
+      ${big('ارسال امروز', fmt(ship,0) + ' <span style="font-size:14px; font-weight:600; color:var(--text-mute);">قطعه</span>', '#ff9d42')}
+      ${big('ارسال نسبت به تولید', dp === null ? '—' : pct(dp,1), colOf(dp), dp !== null && dp > 1 ? 'ارسال از تولید جلو زد (تخلیه‌ی موجودی)' : (dp === null ? 'تولیدی ثبت نشده' : '۱۰۰٪ = ارسال برابر تولید'))}
+    </div>${bar(dp)}
+    <div class="hint" style="margin:6px 0 0; line-height:1.9;">از ابتدای ماه: تولید <b>${fmt(mProd,0)}</b> — ارسال <b>${fmt(mShip,0)}</b> — <b style="color:${colOf(mp)};">${mp === null ? '—' : pct(mp,1)}</b> · ${diff >= 0 ? 'ارسال‌نشده (انباشت): ' + fmt(diff,0) : 'تخلیه‌ی موجودی: ' + fmt(-diff,0)} قطعه</div>
+    <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>۷ روز اخیر</th><th class="num">تولید</th><th class="num">ارسال</th><th class="num">ارسال ÷ تولید</th></tr></thead><tbody>${wk}</tbody></table></div></div>`;
+}
 function renderDash(){
 
 
@@ -7488,6 +7508,7 @@ function renderDash(){
   document.getElementById('view').innerHTML = renderMonthBar() + `
   <div class="section-title" style="margin:0 0 12px;"><span>📅 امروز ${todayRow?'— '+esc(todayRow.date)+moonSuffix_(todayRow):''} <span class="hint" style="font-weight:400;">(آخرین روز ثبت‌شده در ماه فعال)</span></span><span class="ln"></span></div>
   ${!todayRow? `<div class="card" style="margin-bottom:16px;"><div class="tbl-empty">هنوز روزی در این ماه ثبت نشده.</div></div>` : `
+  ${shipTodayCardHtml_(rows)}
   <div class="grid grid-4" style="margin-bottom:10px;">
     ${kpiCard('هدف امروز','عدد', todayTarget===null?'—':fmt(todayTarget,0), null, '#93a4c3', false, 'prod')}
     ${kpiCard('تولید امروز','عدد', fmt(todayProduction,0), null, '#4c8dff', false, 'prod')}
