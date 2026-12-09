@@ -7336,24 +7336,51 @@ function renderFlowmap(){
 }
 
 // کارت «تولید و ارسال امروز»: چقدر تولید شد، چقدر ارسال شد و ارسال چند درصد تولید بود (+ از ابتدای ماه و ۷ روز اخیر)
+// کارت «تولید، ارسال و دلایل عدم تحقق» روز: هدف، تولید، ارسال، درصدها، دلایل کسری تولید (توقف/کسری قطعه) و دلایل کسری ارسال (دوباره‌کاری/جداسازی/ضایعات)
 function shipTodayCardHtml_(rows){
   if(!rows.length) return '';
-  const pOf = (a,b)=> b > 0 ? a/b : null, colOf = p => p === null ? '#93a4c3' : (p >= 1 ? '#2fd9c4' : '#ff9d42');
-  const t = rows[rows.length-1], prod = allLinesTotal(t), ship = shipTotal(t), dp = pOf(ship, prod);
-  const mProd = rows.reduce((a,e)=>a + allLinesTotal(e), 0), mShip = rows.reduce((a,e)=>a + shipTotal(e), 0), mp = pOf(mShip, mProd);
-  const big = (lbl, val, col, sub) => `<div style="text-align:center; min-width:0;"><div class="hint" style="margin:0 0 4px;">${lbl}</div><div style="font-size:34px; font-weight:800; line-height:1.15; color:${col}; font-variant-numeric:tabular-nums;">${val}</div>${sub ? `<div class="hint" style="margin:4px 0 0;">${sub}</div>` : ''}</div>`;
-  const bar = p => `<div style="height:10px; background:rgba(255,255,255,.07); border-radius:8px; overflow:hidden; margin:12px 0 4px;"><div style="height:100%; width:${p === null ? 0 : Math.min(p,1)*100}%; background:${colOf(p)}; border-radius:8px; transition:width .35s;"></div></div>`;
-  const wk = rows.slice(-7).reverse().map(r=>{ const rp = allLinesTotal(r), rs = shipTotal(r), q = pOf(rs, rp); return `<tr><td>${esc(r.date)}${moonSuffix_(r)}</td><td class="num">${fmt(rp,0)}</td><td class="num">${fmt(rs,0)}</td><td class="num" style="color:${colOf(q)}; font-weight:700;">${q === null ? '—' : pct(q,1)}</td></tr>`; }).join('');
-  const diff = mProd - mShip;
-  return `<div class="card" style="margin-bottom:12px;">
-    <div class="flexbar"><h3 style="margin:0;">📦 تولید و ارسال امروز — ${esc(t.date)}</h3><span class="hint" style="margin:0;">درصد = ارسال ÷ تولید همان روز؛ ارسالِ ثبت‌نشده صفر حساب می‌شود</span></div>
-    <div style="display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:14px; margin-top:12px;">
-      ${big('تولید امروز', fmt(prod,0) + ' <span style="font-size:14px; font-weight:600; color:var(--text-mute);">قطعه</span>', '#4c8dff')}
-      ${big('ارسال امروز', fmt(ship,0) + ' <span style="font-size:14px; font-weight:600; color:var(--text-mute);">قطعه</span>', '#ff9d42')}
-      ${big('ارسال نسبت به تولید', dp === null ? '—' : pct(dp,1), colOf(dp), dp !== null && dp > 1 ? 'ارسال از تولید جلو زد (تخلیه‌ی موجودی)' : (dp === null ? 'تولیدی ثبت نشده' : '۱۰۰٪ = ارسال برابر تولید'))}
-    </div>${bar(dp)}
-    <div class="hint" style="margin:6px 0 0; line-height:1.9;">از ابتدای ماه: تولید <b>${fmt(mProd,0)}</b> — ارسال <b>${fmt(mShip,0)}</b> — <b style="color:${colOf(mp)};">${mp === null ? '—' : pct(mp,1)}</b> · ${diff >= 0 ? 'ارسال‌نشده (انباشت): ' + fmt(diff,0) : 'تخلیه‌ی موجودی: ' + fmt(-diff,0)} قطعه</div>
-    <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>۷ روز اخیر</th><th class="num">تولید</th><th class="num">ارسال</th><th class="num">ارسال ÷ تولید</th></tr></thead><tbody>${wk}</tbody></table></div></div>`;
+  const pOf = (a,b)=> b > 0 ? a/b : null;
+  const colS = p => p === null ? '#93a4c3' : (p >= 1 ? '#2fd9c4' : '#ff9d42'), colT = p => p === null ? '#93a4c3' : (p >= 1 ? '#2fd9c4' : (p >= 0.8 ? '#ff9d42' : '#ff5d6c'));
+  const t = rows[rows.length-1], prod = allLinesTotal(t), ship = shipTotal(t), tgt = dayCombinedTarget(t), dp = pOf(ship, prod), tp = pOf(prod, tgt);
+  const mProd = rows.reduce((a,e)=>a + allLinesTotal(e), 0), mShip = rows.reduce((a,e)=>a + shipTotal(e), 0), mp = pOf(mShip, mProd), diff = mProd - mShip;
+  const F = stopLossFactors_();
+  const stops = (DB.stop || []).filter(x=>x.date === t.date), shorts = (DB.short || []).filter(x=>x.date === t.date && x.status !== 'تامین شده'), wastes = (DB.waste || []).filter(x=>x.date === t.date);
+  const unit = ' <span style="font-size:14px; font-weight:600; color:var(--text-mute);">قطعه</span>';
+  const big = (lbl, val, col, sub) => `<div style="text-align:center; min-width:0;"><div class="hint" style="margin:0 0 4px;">${lbl}</div><div style="font-size:32px; font-weight:800; line-height:1.15; color:${col}; font-variant-numeric:tabular-nums;">${val}</div>${sub ? `<div class="hint" style="margin:4px 0 0;">${sub}</div>` : ''}</div>`;
+  const bar = (p, c) => `<div style="height:10px; background:rgba(255,255,255,.07); border-radius:8px; overflow:hidden; margin:12px 0 4px;"><div style="height:100%; width:${p === null ? 0 : Math.min(p,1)*100}%; background:${c}; border-radius:8px; transition:width .35s;"></div></div>`;
+  // ---- دلایل کسری تولید: توقف (با زیان تقریبی سقف‌دار) و کسری قطعه
+  const byReason = {}; stops.forEach(x=>{ const k = (x.reason || '(بدون علت)') + (x.planned === true ? ' · برنامه‌ریزی‌شده' : ''), r = byReason[k] || (byReason[k] = { h:0, n:0, lost:0, st:{} }); r.h += (+x.hours || 0); r.n++; r.lost += stopLossOf_(x, F); if(x.station) r.st[x.station] = (r.st[x.station] || 0) + (+x.hours || 0); });
+  const reasons = Object.entries(byReason).sort((a,b)=>b[1].h - a[1].h), stopH = reasons.reduce((a,[,r])=>a + r.h, 0), stopLost = reasons.reduce((a,[,r])=>a + r.lost, 0);
+  const sp = {}; shorts.forEach(x=>{ const k = x.part || '(بدون نام)'; sp[k] = (sp[k] || 0) + (+x.qty || 0); });
+  const shortList = Object.entries(sp).sort((a,b)=>b[1] - a[1]);
+  const gap = tgt - prod, rem = gap - stopLost;
+  const li = (txt) => `<div style="padding:3px 0; border-bottom:1px dashed var(--line); line-height:1.7;">${txt}</div>`;
+  const stopHtml = reasons.length ? `<div style="margin-top:8px;"><b>⏸ توقف:</b> ${fmt(stopH,1)} ساعت در ${fmt(stops.length,0)} مورد${stopLost > 0 ? ` — زیان تقریبی <b>${fmt(stopLost,0)}</b> قطعه` : ''}</div>` + reasons.slice(0,4).map(([k,r])=>{ const topSt = Object.entries(r.st).sort((a,b)=>b[1]-a[1])[0]; return li(`${esc(k)} — <b>${fmt(r.h,1)}</b> ساعت${r.lost > 0 ? ' (~' + fmt(r.lost,0) + ' قطعه)' : ''}${topSt ? ' <span class="hint" style="margin:0;">· ' + esc(topSt[0]) + '</span>' : ''}`); }).join('') + (reasons.length > 4 ? `<div class="hint" style="margin:4px 0 0;">… و ${fmt(reasons.length-4,0)} علت دیگر</div>` : '') : `<div class="hint" style="margin-top:8px;">برای این روز توقفی ثبت نشده است.</div>`;
+  const shortHtml = shortList.length ? `<div style="margin-top:10px;"><b>🧩 کسری قطعه:</b> ${fmt(shorts.length,0)} مورد باز</div>` + shortList.slice(0,3).map(([k,q])=>li(`${esc(k)}${q > 0 ? ' — ' + fmt(q,0) + ' عدد' : ''}`)).join('') : '';
+  const remHtml = gap > 0 && rem > 0.05*tgt ? `<div class="hint" style="margin-top:10px; line-height:1.8;">حدود <b>${fmt(rem,0)}</b> قطعه از کسری با توقف یا کسری ثبت‌شده توضیح داده نمی‌شود (توقف/کسری کامل ثبت نشده، یا علت دیگری مثل نیرو و ظرفیت).</div>` : '';
+  const p1 = `<div class="box1"><div style="font-weight:800; font-size:15px;">${gap > 0 ? 'دلایل عدم تحقق تولید' : 'توقف و کسری ثبت‌شده در روز'}</div>
+    <div class="hint" style="margin:2px 0 0;">${gap > 0 ? 'کسری ' + fmt(gap,0) + ' قطعه از هدف (' + pct(1 - tp, 0) + ')' : 'هدف تحقق یافت' + (tgt ? ' (' + fmt(-gap,0) + ' قطعه بیشتر)' : '')}</div>${stopHtml}${shortHtml}${remHtml}</div>`;
+  // ---- دلایل کسری ارسال: دوباره‌کاری، جداسازی و ضایعات همان روز
+  const kinds = { rework:{ lbl:'دوباره‌کاری', q:0, r:{} }, seg:{ lbl:'جداسازی', q:0, r:{} }, scrap:{ lbl:'ضایعات', q:0, r:{} } };
+  wastes.forEach(x=>{ const k = kinds[wasteKind_(x)], q = +x.wasteCount || 0; k.q += q; const rk = x.wasteType || '(بدون علت)'; k.r[rk] = (k.r[rk] || 0) + q; });
+  const sgap = prod - ship, kl = Object.values(kinds).filter(k=>k.q > 0);
+  const wasteHtml = kl.length ? kl.map(k=>`<div style="margin-top:8px;"><b>${k.lbl}:</b> ${fmt(k.q,0)} قطعه</div>` + Object.entries(k.r).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([n,q])=>li(`${esc(n)} — <b>${fmt(q,0)}</b>`)).join('')).join('') : `<div class="hint" style="margin-top:8px;">${sgap > 0 ? 'دوباره‌کاری، جداسازی یا ضایعاتی که کسری ارسال را توضیح دهد برای این روز ثبت نشده است.' : 'دوباره‌کاری، جداسازی یا ضایعاتی برای این روز ثبت نشده است.'}</div>`;
+  const p2 = `<div class="box1"><div style="font-weight:800; font-size:15px;">دلایل ${sgap > 0 ? 'عدم تحقق ارسال' : 'وضعیت ارسال'}</div>
+    <div class="hint" style="margin:2px 0 0;">${sgap > 0 ? 'ارسال ' + fmt(sgap,0) + ' قطعه کمتر از تولید است' : (prod > 0 ? 'ارسال از تولید جلو است (' + fmt(-sgap,0) + ' قطعه از موجودی)' : 'تولیدی ثبت نشده')}</div>${wasteHtml}
+    <div class="hint" style="margin:10px 0 0; line-height:1.8;">ثبت‌های همین روز؛ قطعاتِ دوباره‌کاری یا جداسازی ممکن است در روزهای بعد ارسال شوند.</div></div>`;
+  const wk = rows.slice(-7).reverse().map(r=>{ const rp = allLinesTotal(r), rs = shipTotal(r), rt = dayCombinedTarget(r), a = pOf(rp, rt), q = pOf(rs, rp); return `<tr><td>${esc(r.date)}${moonSuffix_(r)}</td><td class="num">${rt ? fmt(rt,0) : '—'}</td><td class="num">${fmt(rp,0)}</td><td class="num" style="color:${colT(a)}; font-weight:700;">${a === null ? '—' : pct(a,0)}</td><td class="num">${fmt(rs,0)}</td><td class="num" style="color:${colS(q)}; font-weight:700;">${q === null ? '—' : pct(q,0)}</td></tr>`; }).join('');
+  return `<style>.box1{background:rgba(255,255,255,.03); border:1px solid var(--line); border-radius:12px; padding:12px 14px; min-width:0; font-size:13px;}</style>
+  <div class="card" style="margin-bottom:12px;">
+    <div class="flexbar"><h3 style="margin:0;">📦 تولید، ارسال و دلایل عدم تحقق — ${esc(t.date)}</h3><span class="hint" style="margin:0;">ارسالِ ثبت‌نشده صفر حساب می‌شود؛ زیان توقف برآورد تقریبی و سقف‌دار است</span></div>
+    <div style="display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:14px; margin-top:12px;">
+      ${big('هدف تولید امروز', tgt ? fmt(tgt,0) + unit : '—', '#93a4c3')}
+      ${big('تولید امروز', fmt(prod,0) + unit, '#4c8dff', tp === null ? '' : 'تحقق هدف: <b style="color:' + colT(tp) + ';">' + pct(tp,0) + '</b>')}
+      ${big('ارسال امروز', fmt(ship,0) + unit, '#ff9d42', tgt ? pct(pOf(ship, tgt),0) + ' از هدف تولید' : '')}
+      ${big('ارسال نسبت به تولید', dp === null ? '—' : pct(dp,1), colS(dp), dp !== null && dp > 1 ? 'ارسال از تولید جلو زد' : (dp === null ? 'تولیدی ثبت نشده' : '۱۰۰٪ = ارسال برابر تولید'))}
+    </div>${bar(tp, colT(tp))}
+    <div class="hint" style="margin:6px 0 0; line-height:1.9;">از ابتدای ماه: تولید <b>${fmt(mProd,0)}</b> — ارسال <b>${fmt(mShip,0)}</b> — <b style="color:${colS(mp)};">${mp === null ? '—' : pct(mp,1)}</b> · ${diff >= 0 ? 'ارسال‌نشده (انباشت): ' + fmt(diff,0) : 'تخلیه‌ی موجودی: ' + fmt(-diff,0)} قطعه</div>
+    <div class="grid grid-2" style="margin-top:12px; gap:12px;">${p1}${p2}</div>
+    <div class="table-wrap" style="margin-top:12px;"><table><thead><tr><th>۷ روز اخیر</th><th class="num">هدف</th><th class="num">تولید</th><th class="num">تحقق هدف</th><th class="num">ارسال</th><th class="num">ارسال ÷ تولید</th></tr></thead><tbody>${wk}</tbody></table></div></div>`;
 }
 function renderDash(){
 
