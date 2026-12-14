@@ -198,6 +198,13 @@ body.fs-on .sidebar, body.fs-on .topbar{display:none !important;}
 body.fs-on .cv-time{font-size:clamp(64px, 9.5vw, 170px);}
 body.fs-on .cv-date{font-size:clamp(18px, 2vw, 30px);}
 @media print{.cv-clock{display:none;}}
+.box1{background:rgba(255,255,255,.03); border:1px solid var(--line); border-radius:12px; padding:12px 14px; min-width:0; font-size:13px;}
+.dd-chips{display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;} .dd-chip{border:1px solid var(--c,#93a4c3); color:var(--c,#93a4c3); border-radius:20px; padding:3px 14px; font-size:12.5px;} .dd-chip b{font-variant-numeric:tabular-nums;}
+.dd-nav{display:flex; gap:6px; flex-wrap:wrap;}
+.dd-scroll{max-height:360px; overflow:auto; border:1px solid var(--line); border-radius:12px;} .dd-scroll table{margin:0;} .dd-scroll thead th{position:sticky; top:0; background:var(--panel-2); z-index:1;}
+.dd-row{cursor:pointer; transition:background .12s;} .dd-row:hover{background:rgba(255,255,255,.05);} .dd-row.sel{background:rgba(255,157,66,.14); box-shadow:inset -3px 0 0 var(--amber);} .dd-row:focus-visible{outline:2px solid var(--amber); outline-offset:-2px;}
+@media (max-width:640px){ .dd-big4{grid-template-columns:repeat(2, minmax(0,1fr)) !important;} .dd-hide-sm{display:none;} #dayCard td, #dayCard th{padding:8px 6px; font-size:12.5px;} #dayCard table{min-width:0;} }
+@media print{.dd-scroll{max-height:none; overflow:visible;}}
 @keyframes bootspin{to{transform:rotate(360deg)}} .boot-spin{width:22px;height:22px;border:3px solid rgba(147,164,195,.25);border-top-color:#4c8dff;border-radius:50%;animation:bootspin .8s linear infinite;display:inline-block;}
 @keyframes pulse{ 0%,100%{opacity:1} 50%{opacity:.35} }
 
@@ -7336,25 +7343,29 @@ function renderFlowmap(){
 }
 
 // کارت «تولید و ارسال امروز»: چقدر تولید شد، چقدر ارسال شد و ارسال چند درصد تولید بود (+ از ابتدای ماه و ۷ روز اخیر)
-// کارت «تولید، ارسال و دلایل عدم تحقق» روز: هدف، تولید، ارسال، درصدها، دلایل کسری تولید (توقف/کسری قطعه) و دلایل کسری ارسال (دوباره‌کاری/جداسازی/ضایعات)
+// کارت روز: هدف، تولید، ارسال، انحراف‌ها، دلایل کسری تولید و ارسال، انحراف هر خط؛ با کلیک روی هر روز از فهرست ماه، همین کارت برای همان روز نمایش داده می‌شود
+let dayCardRows_ = [];
 function shipTodayCardHtml_(rows){
   if(!rows.length) return '';
+  dayCardRows_ = rows;
+  const last = rows[rows.length-1], t = (filters.dashDay && rows.find(r=>r.date === filters.dashDay)) || last, idx = rows.indexOf(t), isLast = t === last;
   const pOf = (a,b)=> b > 0 ? a/b : null;
   const colS = p => p === null ? '#93a4c3' : (p >= 1 ? '#2fd9c4' : '#ff9d42'), colT = p => p === null ? '#93a4c3' : (p >= 1 ? '#2fd9c4' : (p >= 0.8 ? '#ff9d42' : '#ff5d6c'));
-  const t = rows[rows.length-1], prod = allLinesTotal(t), ship = shipTotal(t), tgt = dayCombinedTarget(t), dp = pOf(ship, prod), tp = pOf(prod, tgt);
-  const mProd = rows.reduce((a,e)=>a + allLinesTotal(e), 0), mShip = rows.reduce((a,e)=>a + shipTotal(e), 0), mp = pOf(mShip, mProd), diff = mProd - mShip;
+  const sgn = v => (v > 0 ? '+' : (v < 0 ? '−' : '')) + fmt(Math.abs(v),0), sgnP = r => r === null ? '—' : (r > 0 ? '+' : (r < 0 ? '−' : '')) + pct(Math.abs(r),0);
+  const prod = allLinesTotal(t), ship = shipTotal(t), tgt = dayCombinedTarget(t), dp = pOf(ship, prod), tp = pOf(prod, tgt);
+  const upto = rows.slice(0, idx+1), mProd = upto.reduce((a,e)=>a + allLinesTotal(e), 0), mShip = upto.reduce((a,e)=>a + shipTotal(e), 0), mp = pOf(mShip, mProd), diff = mProd - mShip;
   const F = stopLossFactors_();
   const stops = (DB.stop || []).filter(x=>x.date === t.date), shorts = (DB.short || []).filter(x=>x.date === t.date && x.status !== 'تامین شده'), wastes = (DB.waste || []).filter(x=>x.date === t.date);
   const unit = ' <span style="font-size:14px; font-weight:600; color:var(--text-mute);">قطعه</span>';
   const big = (lbl, val, col, sub) => `<div style="text-align:center; min-width:0;"><div class="hint" style="margin:0 0 4px;">${lbl}</div><div style="font-size:32px; font-weight:800; line-height:1.15; color:${col}; font-variant-numeric:tabular-nums;">${val}</div>${sub ? `<div class="hint" style="margin:4px 0 0;">${sub}</div>` : ''}</div>`;
   const bar = (p, c) => `<div style="height:10px; background:rgba(255,255,255,.07); border-radius:8px; overflow:hidden; margin:12px 0 4px;"><div style="height:100%; width:${p === null ? 0 : Math.min(p,1)*100}%; background:${c}; border-radius:8px; transition:width .35s;"></div></div>`;
+  const li = (txt) => `<div style="padding:3px 0; border-bottom:1px dashed var(--line); line-height:1.7;">${txt}</div>`;
   // ---- دلایل کسری تولید: توقف (با زیان تقریبی سقف‌دار) و کسری قطعه
   const byReason = {}; stops.forEach(x=>{ const k = (x.reason || '(بدون علت)') + (x.planned === true ? ' · برنامه‌ریزی‌شده' : ''), r = byReason[k] || (byReason[k] = { h:0, n:0, lost:0, st:{} }); r.h += (+x.hours || 0); r.n++; r.lost += stopLossOf_(x, F); if(x.station) r.st[x.station] = (r.st[x.station] || 0) + (+x.hours || 0); });
   const reasons = Object.entries(byReason).sort((a,b)=>b[1].h - a[1].h), stopH = reasons.reduce((a,[,r])=>a + r.h, 0), stopLost = reasons.reduce((a,[,r])=>a + r.lost, 0);
   const sp = {}; shorts.forEach(x=>{ const k = x.part || '(بدون نام)'; sp[k] = (sp[k] || 0) + (+x.qty || 0); });
   const shortList = Object.entries(sp).sort((a,b)=>b[1] - a[1]);
   const gap = tgt - prod, rem = gap - stopLost;
-  const li = (txt) => `<div style="padding:3px 0; border-bottom:1px dashed var(--line); line-height:1.7;">${txt}</div>`;
   const stopHtml = reasons.length ? `<div style="margin-top:8px;"><b>⏸ توقف:</b> ${fmt(stopH,1)} ساعت در ${fmt(stops.length,0)} مورد${stopLost > 0 ? ` — زیان تقریبی <b>${fmt(stopLost,0)}</b> قطعه` : ''}</div>` + reasons.slice(0,4).map(([k,r])=>{ const topSt = Object.entries(r.st).sort((a,b)=>b[1]-a[1])[0]; return li(`${esc(k)} — <b>${fmt(r.h,1)}</b> ساعت${r.lost > 0 ? ' (~' + fmt(r.lost,0) + ' قطعه)' : ''}${topSt ? ' <span class="hint" style="margin:0;">· ' + esc(topSt[0]) + '</span>' : ''}`); }).join('') + (reasons.length > 4 ? `<div class="hint" style="margin:4px 0 0;">… و ${fmt(reasons.length-4,0)} علت دیگر</div>` : '') : `<div class="hint" style="margin-top:8px;">برای این روز توقفی ثبت نشده است.</div>`;
   const shortHtml = shortList.length ? `<div style="margin-top:10px;"><b>🧩 کسری قطعه:</b> ${fmt(shorts.length,0)} مورد باز</div>` + shortList.slice(0,3).map(([k,q])=>li(`${esc(k)}${q > 0 ? ' — ' + fmt(q,0) + ' عدد' : ''}`)).join('') : '';
   const remHtml = gap > 0 && rem > 0.05*tgt ? `<div class="hint" style="margin-top:10px; line-height:1.8;">حدود <b>${fmt(rem,0)}</b> قطعه از کسری با توقف یا کسری ثبت‌شده توضیح داده نمی‌شود (توقف/کسری کامل ثبت نشده، یا علت دیگری مثل نیرو و ظرفیت).</div>` : '';
@@ -7368,19 +7379,55 @@ function shipTodayCardHtml_(rows){
   const p2 = `<div class="box1"><div style="font-weight:800; font-size:15px;">دلایل ${sgap > 0 ? 'عدم تحقق ارسال' : 'وضعیت ارسال'}</div>
     <div class="hint" style="margin:2px 0 0;">${sgap > 0 ? 'ارسال ' + fmt(sgap,0) + ' قطعه کمتر از تولید است' : (prod > 0 ? 'ارسال از تولید جلو است (' + fmt(-sgap,0) + ' قطعه از موجودی)' : 'تولیدی ثبت نشده')}</div>${wasteHtml}
     <div class="hint" style="margin:10px 0 0; line-height:1.8;">ثبت‌های همین روز؛ قطعاتِ دوباره‌کاری یا جداسازی ممکن است در روزهای بعد ارسال شوند.</div></div>`;
-  const wk = rows.slice(-7).reverse().map(r=>{ const rp = allLinesTotal(r), rs = shipTotal(r), rt = dayCombinedTarget(r), a = pOf(rp, rt), q = pOf(rs, rp); return `<tr><td>${esc(r.date)}${moonSuffix_(r)}</td><td class="num">${rt ? fmt(rt,0) : '—'}</td><td class="num">${fmt(rp,0)}</td><td class="num" style="color:${colT(a)}; font-weight:700;">${a === null ? '—' : pct(a,0)}</td><td class="num">${fmt(rs,0)}</td><td class="num" style="color:${colS(q)}; font-weight:700;">${q === null ? '—' : pct(q,0)}</td></tr>`; }).join('');
-  return `<style>.box1{background:rgba(255,255,255,.03); border:1px solid var(--line); border-radius:12px; padding:12px 14px; min-width:0; font-size:13px;}</style>
-  <div class="card" style="margin-bottom:12px;">
-    <div class="flexbar"><h3 style="margin:0;">📦 تولید، ارسال و دلایل عدم تحقق — ${esc(t.date)}</h3><span class="hint" style="margin:0;">ارسالِ ثبت‌نشده صفر حساب می‌شود؛ زیان توقف برآورد تقریبی و سقف‌دار است</span></div>
-    <div style="display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:14px; margin-top:12px;">
-      ${big('هدف تولید امروز', tgt ? fmt(tgt,0) + unit : '—', '#93a4c3')}
-      ${big('تولید امروز', fmt(prod,0) + unit, '#4c8dff', tp === null ? '' : 'تحقق هدف: <b style="color:' + colT(tp) + ';">' + pct(tp,0) + '</b>')}
-      ${big('ارسال امروز', fmt(ship,0) + unit, '#ff9d42', tgt ? pct(pOf(ship, tgt),0) + ' از هدف تولید' : '')}
+  // ---- انحراف هر خط از هدفِ همان روز (جمع هدف‌ها = هدف کل روز)
+  const f = dayShiftFactor(t), grpH = {}; stops.forEach(x=>{ const g = stopGroup_(x.station); grpH[g] = (grpH[g] || 0) + (+x.hours || 0); });
+  const lineRows = PK_LINES.map(l=>{ const L = (t.lines && t.lines[l.k]) || {}, q = +L.qty || 0, T = pk_lineTarget_(l.k) * f; return { k:l.k, label:l.label, q, T, st: L.status === 'stop' ? 'متوقف' : (L.qty === null || L.qty === undefined ? 'ثبت نشده' : 'کار') }; });
+  const grpOf = k => (k === 'line1' || k === 'line2' || k === 'line3' || k === 'line4') ? 'main' : k;
+  const lineTr = lineRows.map((r,i)=>{ const a = pOf(r.q, r.T), dv = r.q - r.T, g = grpOf(r.k);
+    const stCell = g === 'main' ? (i === 0 ? `<td class="num dd-hide-sm" rowspan="4" style="vertical-align:middle;"><b>${fmt(grpH.main || 0,1)}</b> ساعت<div class="hint" style="margin:2px 0 0;">مشترک خط ۱ تا ۴</div></td>` : '') : `<td class="num dd-hide-sm">${grpH[g] ? '<b>' + fmt(grpH[g],1) + '</b> ساعت' : '—'}</td>`;
+    return `<tr><td><b>${esc(r.label)}</b></td><td class="num">${r.T ? fmt(r.T,0) : '—'}</td><td class="num">${fmt(r.q,0)}</td><td class="num" style="color:${colT(a)}; font-weight:700;">${r.T ? sgn(dv) : '—'}</td><td class="num" style="color:${colT(a)}; font-weight:700;">${a === null ? '—' : pct(a,0)}</td><td class="dd-hide-sm">${r.st === 'متوقف' ? '<span style="color:#ff5d6c; font-weight:700;">متوقف</span>' : (r.st === 'ثبت نشده' ? '<span style="color:var(--text-mute);">ثبت نشده</span>' : 'کار')}</td>${stCell}</tr>`; }).join('');
+  const sumT = lineRows.reduce((a,r)=>a + r.T, 0), sumQ = lineRows.reduce((a,r)=>a + r.q, 0);
+  const lineTbl = `<div class="table-wrap" style="margin-top:12px;"><table><thead><tr><th>خط</th><th class="num">هدف</th><th class="num">تولید</th><th class="num">انحراف</th><th class="num">تحقق</th><th class="dd-hide-sm">وضعیت</th><th class="num dd-hide-sm">توقف ثبت‌شده</th></tr></thead><tbody>${lineTr}
+    <tr style="font-weight:800; background:rgba(255,255,255,.04);"><td>جمع</td><td class="num">${fmt(sumT,0)}</td><td class="num">${fmt(sumQ,0)}</td><td class="num" style="color:${colT(pOf(sumQ,sumT))};">${sgn(sumQ - sumT)}</td><td class="num" style="color:${colT(pOf(sumQ,sumT))};">${pOf(sumQ,sumT) === null ? '—' : pct(sumQ/sumT,0)}</td><td class="dd-hide-sm"></td><td class="num dd-hide-sm">${fmt(stopH,1)} ساعت</td></tr></tbody></table></div>`;
+  // ---- فهرست روزهای ماه (قابل‌کلیک)
+  const sH = {}, shN = {}, wQ = {}; (DB.stop || []).forEach(x=>{ sH[x.date] = (sH[x.date] || 0) + (+x.hours || 0); }); (DB.short || []).forEach(x=>{ if(x.status !== 'تامین شده') shN[x.date] = (shN[x.date] || 0) + 1; }); (DB.waste || []).forEach(x=>{ wQ[x.date] = (wQ[x.date] || 0) + (+x.wasteCount || 0); });
+  const dayTr = rows.slice().reverse().map(r=>{ const rp = allLinesTotal(r), rs = shipTotal(r), rt = dayCombinedTarget(r), a = pOf(rp, rt), q = pOf(rs, rp), dv = rp - rt, sel = r === t;
+    const tags = [sH[r.date] ? '⏸ ' + fmt(sH[r.date],1) + ' ساعت' : '', shN[r.date] ? '🧩 ' + fmt(shN[r.date],0) + ' کسری' : '', wQ[r.date] ? '♻ ' + fmt(wQ[r.date],0) + ' قطعه' : ''].filter(Boolean).join(' · ');
+    return `<tr class="dd-row${sel ? ' sel' : ''}" data-dday="${esc(r.date)}" tabindex="0" role="button" aria-selected="${sel}" title="کلیک: انحرافات ${esc(r.date)}"><td>${esc(r.date)}${moonSuffix_(r)}</td><td class="num dd-hide-sm">${rt ? fmt(rt,0) : '—'}</td><td class="num">${fmt(rp,0)}</td><td class="num" style="color:${colT(a)}; font-weight:700;">${rt ? sgn(dv) : '—'}</td><td class="num dd-hide-sm" style="color:${colT(a)}; font-weight:700;">${a === null ? '—' : pct(a,0)}</td><td class="num dd-hide-sm">${fmt(rs,0)}</td><td class="num" style="color:${colS(q)}; font-weight:700;">${q === null ? '—' : pct(q,0)}</td><td class="hint dd-hide-sm" style="margin:0;">${tags || '—'}</td></tr>`; }).join('');
+  const prevD = idx > 0 ? rows[idx-1].date : null, nextD = idx < rows.length - 1 ? rows[idx+1].date : null;
+  const navBtn = (lbl, d) => `<button type="button" class="btn btn-ghost btn-sm" ${d ? `data-dday="${esc(d)}"` : 'disabled'}>${lbl}</button>`;
+  return `<div class="card" id="dayCard" style="margin-bottom:12px;">
+    <div class="flexbar"><h3 style="margin:0;">📦 تولید، ارسال و انحرافات — ${esc(t.date)}${moonSuffix_(t)} ${isLast ? '' : '<span class="muted" style="color:var(--amber);">(روز انتخاب‌شده)</span>'}</h3>
+      <span class="dd-nav no-print">${navBtn('‹ روز قبل', prevD)}${navBtn('روز بعد ›', nextD)}${isLast ? '' : `<button type="button" class="btn btn-primary btn-sm" data-dday="__last">آخرین روز</button>`}</span></div>
+    <div class="hint" style="margin:4px 0 0;">ارسالِ ثبت‌نشده صفر حساب می‌شود؛ زیان توقف برآورد تقریبی و سقف‌دار است</div>
+    <div class="dd-big4" style="display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:14px; margin-top:12px;">
+      ${big('هدف تولید', tgt ? fmt(tgt,0) + unit : '—', '#93a4c3')}
+      ${big('تولید', fmt(prod,0) + unit, '#4c8dff', tp === null ? '' : 'تحقق هدف: <b style="color:' + colT(tp) + ';">' + pct(tp,0) + '</b>')}
+      ${big('ارسال', fmt(ship,0) + unit, '#ff9d42', tgt ? pct(pOf(ship, tgt),0) + ' از هدف تولید' : '')}
       ${big('ارسال نسبت به تولید', dp === null ? '—' : pct(dp,1), colS(dp), dp !== null && dp > 1 ? 'ارسال از تولید جلو زد' : (dp === null ? 'تولیدی ثبت نشده' : '۱۰۰٪ = ارسال برابر تولید'))}
     </div>${bar(tp, colT(tp))}
-    <div class="hint" style="margin:6px 0 0; line-height:1.9;">از ابتدای ماه: تولید <b>${fmt(mProd,0)}</b> — ارسال <b>${fmt(mShip,0)}</b> — <b style="color:${colS(mp)};">${mp === null ? '—' : pct(mp,1)}</b> · ${diff >= 0 ? 'ارسال‌نشده (انباشت): ' + fmt(diff,0) : 'تخلیه‌ی موجودی: ' + fmt(-diff,0)} قطعه</div>
+    <div class="dd-chips"><span class="dd-chip" style="--c:${prod - tgt >= 0 ? '#2fd9c4' : '#ff5d6c'};">انحراف تولید از هدف: <b>${tgt ? sgn(prod - tgt) + ' (' + sgnP(pOf(prod - tgt, tgt)) + ')' : '—'}</b></span><span class="dd-chip" style="--c:${ship - prod >= 0 ? '#2fd9c4' : '#ff9d42'};">انحراف ارسال از تولید: <b>${sgn(ship - prod)}${prod ? ' (' + sgnP(pOf(ship - prod, prod)) + ')' : ''}</b></span></div>
+    <div class="hint" style="margin:8px 0 0; line-height:1.9;">از ابتدای ماه تا این روز: تولید <b>${fmt(mProd,0)}</b> — ارسال <b>${fmt(mShip,0)}</b> — <b style="color:${colS(mp)};">${mp === null ? '—' : pct(mp,1)}</b> · ${diff >= 0 ? 'ارسال‌نشده (انباشت): ' + fmt(diff,0) : 'تخلیه‌ی موجودی: ' + fmt(-diff,0)} قطعه</div>
     <div class="grid grid-2" style="margin-top:12px; gap:12px;">${p1}${p2}</div>
-    <div class="table-wrap" style="margin-top:12px;"><table><thead><tr><th>۷ روز اخیر</th><th class="num">هدف</th><th class="num">تولید</th><th class="num">تحقق هدف</th><th class="num">ارسال</th><th class="num">ارسال ÷ تولید</th></tr></thead><tbody>${wk}</tbody></table></div></div>`;
+    <h4 style="margin:14px 0 0;">انحراف هر خط از هدف — ${esc(t.date)}</h4>${lineTbl}
+    <h4 style="margin:14px 0 6px;">روزهای ماه <span class="hint" style="margin:0;">— برای دیدن انحرافات هر روز روی آن کلیک کنید</span></h4>
+    <div class="dd-scroll"><table><thead><tr><th>تاریخ</th><th class="num dd-hide-sm">هدف</th><th class="num">تولید</th><th class="num">انحراف</th><th class="num dd-hide-sm">تحقق</th><th class="num dd-hide-sm">ارسال</th><th class="num">ارسال ÷ تولید</th><th class="dd-hide-sm">ثبت‌های روز</th></tr></thead><tbody>${dayTr}</tbody></table></div></div>`;
+}
+function dayCardBind_(){
+  const card = document.getElementById('dayCard'); if(!card) return;
+  const go = v => { filters.dashDay = (v === '__last') ? null : v; dayCardRefresh_(); };
+  card.querySelectorAll('[data-dday]').forEach(el=>{
+    el.addEventListener('click', ()=>{ if(!el.disabled) go(el.dataset.dday); });
+    if(el.tagName !== 'BUTTON') el.addEventListener('keydown', e=>{ if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(el.dataset.dday); } });
+  });
+}
+function dayCardRefresh_(){
+  const card = document.getElementById('dayCard'); if(!card || !dayCardRows_.length) return;
+  const sc = card.querySelector('.dd-scroll'), top = sc ? sc.scrollTop : 0, hadFocus = document.activeElement && card.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.dday : null;
+  const tmp = document.createElement('div'); tmp.innerHTML = shipTodayCardHtml_(dayCardRows_);
+  const fresh = tmp.firstElementChild; card.replaceWith(fresh); dayCardBind_();
+  const sc2 = fresh.querySelector('.dd-scroll'); if(sc2){ sc2.scrollTop = top; const sel = sc2.querySelector('.dd-row.sel'); if(sel && sel.scrollIntoView){ const r = sel.getBoundingClientRect(), c = sc2.getBoundingClientRect(); if(r.top < c.top || r.bottom > c.bottom) sel.scrollIntoView({ block:'nearest' }); } }
+  if(hadFocus){ const el = fresh.querySelector('[data-dday="' + hadFocus + '"]'); if(el && el.focus) el.focus({ preventScroll:true }); }
 }
 function renderDash(){
 
@@ -7680,6 +7727,7 @@ mkChart('dChTrend', { type:'line', data:{ labels: rows.map(e=>moonLabel_(e.date,
 
   bindMonthBar(()=>renderDash());
   document.getElementById('printBtn').addEventListener('click', ()=> window.print());
+  dayCardBind_();
   document.getElementById('exportAllCsvBtn').addEventListener('click', ()=>{
     const headers = ['تاریخ','روز','خط1','خط2','خط3','خط4','جمع4خط','هدف','انحراف','جمع کل','جمع ارسال'];
     const rr = rows.map(e=>[e.date,e.day,e.lines.line1.qty,e.lines.line2.qty,e.lines.line3.qty,e.lines.line4.qty, mainFourTotal(e), dayTarget4Lines(e), mainFourTotal(e)-dayTarget4Lines(e), allLinesTotal(e), shipTotal(e)]);
