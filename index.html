@@ -1235,17 +1235,18 @@ function stopGroup_(text){
 // نرخ ساعتی + «منبع نرخ» (برای ممیزی عدد ازدست‌رفته): دیزل/بنز همیشه با هدف خودش (≈ ۵۰ تا ۶۰ در ساعت)؛ بقیه اول با دقیق‌ترین
 // ایستگاه تطبیق‌خورده (طولانی‌ترین نام)، بعد زیرخط‌ها، و در آخر میانگین کل.
 let _stListCache = { sig:null, list:null };
-function stationListForRate_(squash){
+function stationListForRate_(squash, keep){
   const raw = DB.meta.stations || []; let sig = '';
   for(let i=0;i<raw.length;i++) sig += raw[i].name + ':' + (raw[i].hourlyStandard||0) + '|';
   if(_stListCache.sig === sig) return _stListCache;
-  _stListCache = { sig, list: raw.map(s=>({name:s.name, sq:squash(s.name), rate:s.hourlyStandard||0})).filter(s=>s.rate>0) };
+  _stListCache = { sig, list: raw.map(s=>({name:s.name, sq:squash(s.name), kq:keep(s.name), rate:s.hourlyStandard||0})).filter(s=>s.rate>0) };
   return _stListCache;
 }
 function resolveStationRateInfo_(stationText){
   const normTxt = s => String(s||'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[()|]/g,' ').replace(/\s+/g,' ').trim();
-  const squash = s => normTxt(s).replace(/[0-9۰-۹]/g,'').replace(/\s+/g,'');
-  const SL = stationListForRate_(squash), stationList = SL.list;
+  const squash = s => normTxt(s).replace(/[0-9۰-۹]/g,'').replace(/\s+/g,'').toLowerCase();
+  const keep = s => normTxt(s).replace(/[۰-۹]/g, d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\s+/g,'').toLowerCase();   // شماره‌ی ایستگاه حفظ می‌شود: «مونتاژ نهایی 1» با «مونتاژ نهایی دیزل» یکی نیست
+  const SL = stationListForRate_(squash, keep), stationList = SL.list;
   const cacheKey = stationText+'|'+SL.sig+'|'+(DB.meta.dieselTarget||0)+'|'+(DB.meta.ckdTarget||0)+'|'+(DB.meta.se206Target||0)+'|'+(DB.meta.darpooshTarget||0)+'|'+(DB.meta.normalShiftHours||0);
   if(_stationRateCache[cacheKey]!==undefined) return _stationRateCache[cacheKey];
   const normalHrs = DB.meta.normalShiftHours || 10;
@@ -1255,12 +1256,19 @@ function resolveStationRateInfo_(stationText){
   if(/دیزل|بنز/.test(n) && !/CKD/i.test(n)){
     info = { rate:(DB.meta.dieselTarget || DIESEL_TARGET_DEFAULT)/normalHrs, how:'diesel', names:'' };
   } else {
-    const sq = squash(stationText);
-    let matches = sq ? stationList.filter(s=> s.sq && (sq.includes(s.sq) || s.sq.includes(sq))) : [];
+    const sq = squash(stationText), kq = keep(stationText), avg = a => a.reduce((t,x)=>t+x.rate,0)/a.length;
+    // ۱) نام دقیقاً برابر (با شماره)؛ ۲) نام ایستگاه داخل متن توقف آمده (طولانی‌ترین = اختصاصی‌ترین)؛ ۳) متن توقف داخل نام ایستگاه است (کوتاه‌ترین = نزدیک‌ترین)
+    const exact = kq ? stationList.filter(s=>s.kq === kq) : [];
+    const inText = (!exact.length && sq) ? stationList.filter(s=>s.sq && sq.includes(s.sq)) : [];
+    const textIn = (!exact.length && !inText.length && sq) ? stationList.filter(s=>s.sq && s.sq.includes(sq)) : [];
+    let matches = exact.length ? exact : inText.length ? inText : textIn;
     if(matches.length){
-      const best = Math.max(...matches.map(s=>s.sq.length));
-      matches = matches.filter(s=>s.sq.length === best);
-      info = { rate: matches.reduce((s,x)=>s+x.rate,0)/matches.length, how:'station', names: matches.map(s=>s.name).join('، ') };
+      // شماره‌ی داخل متن توقف (مثل «مونتاژ 4») فقط ایستگاه‌هایی را نگه می‌دارد که همان شماره را دارند
+      const ds = kq.match(/[0-9]/g) || [];
+      if(ds.length && !exact.length){ const withD = matches.filter(s=>ds.every(d=>s.kq.includes(d))); if(withD.length) matches = withD; }
+      const lens = matches.map(s=>s.sq.length), pick = (inText.length && !exact.length) ? Math.max(...lens) : null;   // اگر چند ایستگاه محتمل باشد (مثل «CKD») میانگین همه، نه انتخاب دلخواه
+      if(pick !== null) matches = matches.filter(s=>s.sq.length === pick);
+      info = { rate: avg(matches), how: exact.length ? 'exact' : 'station', names: matches.map(s=>s.name).join('، ') };
     } else {
       let subTarget = null;
       if(/CKD/i.test(n)) subTarget = DB.meta.ckdTarget;
@@ -1277,28 +1285,35 @@ function resolveStationRate(stationText){ return resolveStationRateInfo_(station
 // (توقف چند ایستگاه هم‌زمان/پشت‌سرهم یک خط، یک بار تولید را کم می‌کند، نه چند بار؛ و توقفی که با بافر یا اضافه‌کاری
 // جبران شده، کسری ایجاد نکرده است.) ضریب = min(1, کسری روز ÷ جمع خام ساعت×نرخ همان گروه در همان روز).
 const STOP_GROUP_LINES_ = { main:['line1','line2','line3','line4'], ckd:['ckd'], se206:['se206'], darpoosh:['darpoosh'], diesel:['diesel'] };
+// توقف در «مونتاژ نهایی N» دقیقاً خط N را متوقف می‌کند؛ پس سقفش کسری همان خط است (نه کسری کل ۴ خط)
+function stopLineOf_(station){
+  const t = String(station || '').replace(/[\u200c\s]+/g,'').replace(/[۰-۹]/g, d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+  const m = /^(?:مونتاژ)?نهایی([1-4])$/.exec(t); return m ? 'line' + m[1] : null;
+}
+function stopLossKey_(x){ const g = stopGroup_(x.station), ln = g === 'main' ? stopLineOf_(x.station) : null; return x.date + '|' + g + (ln ? '|' + ln : ''); }
 function stopLossFactors_(){
   const byDate = {}; (DB.daily||[]).forEach(e=>{ byDate[e.date] = e; });
   const raw = {};
-  (DB.stop||[]).forEach(x=>{ const k = x.date+'|'+stopGroup_(x.station); raw[k] = (raw[k]||0) + stopLossRawOf_(x); });
-  const capOf = (e,g)=>{
-    if(!e) return 0;
-    const f = dayShiftFactor(e); let sf = 0;
-    (STOP_GROUP_LINES_[g]||[]).forEach(k=>{
-      const L = (e.lines||{})[k]; if(!L) return;
-      const has = L.status==='stop' || (L.status==='run' && L.qty!==null && L.qty!==undefined);
-      const t = pk_lineTarget_(k) * f;
-      if(!has || !(t>0)) return;
-      sf += Math.max(t - (L.qty||0), 0);
-    });
-    return sf;
+  (DB.stop||[]).forEach(x=>{ const k = stopLossKey_(x); raw[k] = (raw[k]||0) + stopLossRawOf_(x); });
+  const lineSf = (e,k)=>{                                   // کسری یک خط نسبت به هدفِ همان روز (فقط وقتی ثبت شده و هدف دارد)
+    const L = ((e && e.lines) || {})[k]; if(!L) return 0;
+    const has = L.status==='stop' || (L.status==='run' && L.qty!==null && L.qty!==undefined);
+    const t = pk_lineTarget_(k) * dayShiftFactor(e);
+    return (has && t > 0) ? Math.max(t - (L.qty||0), 0) : 0;
   };
-  const out = {};
-  Object.keys(raw).forEach(k=>{ const i = k.lastIndexOf('|'); const c = capOf(byDate[k.slice(0,i)], k.slice(i+1)); out[k] = raw[k]>0 ? Math.min(1, c/raw[k]) : 1; });
+  const capOf = (e,g)=> e ? (STOP_GROUP_LINES_[g]||[]).reduce((a,k)=>a + lineSf(e,k), 0) : 0;
+  const out = {}, usedMain = {};
+  // مرحله‌ی ۱: توقف‌های مخصوص یک خط، با سقف کسری همان خط
+  Object.keys(raw).forEach(k=>{ const parts = k.split('|'); if(parts.length !== 3) return;
+    const c = lineSf(byDate[parts[0]], parts[2]); out[k] = raw[k] > 0 ? Math.min(1, c/raw[k]) : 1; usedMain[parts[0]] = (usedMain[parts[0]]||0) + raw[k]*out[k]; });
+  // مرحله‌ی ۲: توقف‌های مشترک هر گروه، با سقف باقی‌مانده‌ی کسری گروه
+  Object.keys(raw).forEach(k=>{ const parts = k.split('|'); if(parts.length !== 2) return;
+    let c = capOf(byDate[parts[0]], parts[1]); if(parts[1] === 'main') c = Math.max(c - (usedMain[parts[0]]||0), 0);
+    out[k] = raw[k] > 0 ? Math.min(1, c/raw[k]) : 1; });
   return out;
 }
 function stopLossRawOf_(x){ return (+x.hours || 0) * (resolveStationRate(x.station) || 0); }   // مقدار غیرعددی = ۰
-function stopLossOf_(x, F){ const f = (F || stopLossFactors_())[x.date+'|'+stopGroup_(x.station)]; return stopLossRawOf_(x) * (f===undefined ? 1 : f); }
+function stopLossOf_(x, F){ const f = (F || stopLossFactors_())[stopLossKey_(x)]; return stopLossRawOf_(x) * (f===undefined ? 1 : f); }
 // رتبه‌بندی یکپارچه علل توقف بر اساس برآورد تولید ازدست‌رفته (ساعت × نرخ ایستگاه، با سقف کسری واقعی)
 function stopLossRanking(stopArr){
   const F = stopLossFactors_(), byReason = {};
