@@ -205,6 +205,8 @@ body.fs-on .cv-date{font-size:clamp(18px, 2vw, 30px);}
 .dd-row{cursor:pointer; transition:background .12s;} .dd-row:hover{background:rgba(255,255,255,.05);} .dd-row.sel{background:rgba(255,157,66,.14); box-shadow:inset -3px 0 0 var(--amber);} .dd-row:focus-visible{outline:2px solid var(--amber); outline-offset:-2px;}
 @media (max-width:640px){ .dd-big4{grid-template-columns:repeat(2, minmax(0,1fr)) !important;} .dd-hide-sm{display:none;} #dayCard td, #dayCard th{padding:8px 6px; font-size:12.5px;} #dayCard table{min-width:0;} }
 @media print{.dd-scroll{max-height:none; overflow:visible;}}
+#monthSum .ms-bar{display:inline-block; width:54px; height:7px; background:rgba(255,255,255,.08); border-radius:6px; overflow:hidden; vertical-align:middle; margin-inline-start:6px;} #monthSum .ms-bar i{display:block; height:100%; border-radius:6px;}
+#monthSum thead th{position:sticky; top:0; background:var(--panel-2); z-index:1;}
 @keyframes bootspin{to{transform:rotate(360deg)}} .boot-spin{width:22px;height:22px;border:3px solid rgba(147,164,195,.25);border-top-color:#4c8dff;border-radius:50%;animation:bootspin .8s linear infinite;display:inline-block;}
 @keyframes pulse{ 0%,100%{opacity:1} 50%{opacity:.35} }
 
@@ -5152,6 +5154,60 @@ function coverClockStart_(){
   if(!window.__cvFsBound){ window.__cvFsBound = true; document.addEventListener('fullscreenchange', coverSyncFs_); document.addEventListener('webkitfullscreenchange', coverSyncFs_); }
   coverSyncFs_();
 }
+/* ===== خلاصه‌ی روزانه‌ی ماه برای مدیریت (همه‌ی روزهای ماه) + خروجی اکسل =====
+   زمان در دسترس = نفرات روز × ساعت شیفت (نفر-ساعت)؛ عملکرد = تولید × نفر-ساعت استانداردِ هر قطعه ÷ زمان در دسترس (همان «راندمان نسبت به در دسترس» شاخص‌ها) */
+function monthDaySummary_(){
+  const mk = DB.meta.activeMonth, M = monthData(), MH = an_manHours(M), S = pk_stdMHperPiece_(), std = (S && S.perPiece > 0) ? S.perPiece : null;
+  const ym = mk.split('/').map(Number), y = ym[0], m = ym[1], len = m <= 6 ? 31 : (m <= 11 ? 30 : (isJalaliLeap_(y) ? 30 : 29));
+  const byD = {}; MH.days.forEach(r=>{ byD[r.date] = r; });
+  const wq = {}; (M.waste || []).forEach(x=>{ const k = wasteKind_(x); if(k === 'scrap' || k === 'rework'){ const o = wq[x.date] || (wq[x.date] = { scrap:0, rework:0 }); o[k] += +x.wasteCount || 0; } });
+  const days = [];
+  for(let d = 1; d <= len; d++){
+    const date = y + '/' + String(m).padStart(2,'0') + '/' + String(d).padStart(2,'0'), r = byD[date], has = !!(r && r.e && an_dayHasData(r.e)), w = wq[date] || { scrap:0, rework:0 };
+    const avail = has ? r.avail : null, out = has ? r.out : null;
+    days.push({ date, wd: weekdayFromJalali(date) || '', off: !!cap_isOff(date), has, hc: has ? r.hc : null, hrs: has ? r.hrs : null, est: has && r.hcSrc !== 'ثبت‌شده', avail, out, scrap:w.scrap, rework:w.rework,
+      perf: (has && std && avail > 0 && out > 0) ? out * std / avail : null });
+  }
+  const act = days.filter(x=>x.has), pd = days.filter(x=>x.perf !== null);
+  const tot = { avail: act.reduce((a,x)=>a + x.avail, 0), out: act.reduce((a,x)=>a + x.out, 0), scrap: days.reduce((a,x)=>a + x.scrap, 0), rework: days.reduce((a,x)=>a + x.rework, 0),
+    perf: pd.length ? pd.reduce((a,x)=>a + x.out * std, 0) / pd.reduce((a,x)=>a + x.avail, 0) : null };
+  return { mk, std, days, tot, nAct: act.length };
+}
+function monthDaySummaryHtml_(){
+  const Z = monthDaySummary_(), pc = p => p === null ? '#93a4c3' : (p >= 1 ? '#2fd9c4' : (p >= 0.8 ? '#ff9d42' : '#ff5d6c'));
+  const rows = Z.days.map(x=>{
+    if(!x.has && !x.scrap && !x.rework) return `<tr style="opacity:.55;"><td>${esc(x.date)} <span class="hint" style="margin:0;">${esc(x.wd)}</span>${x.off ? ' 🌙' : ''}</td><td class="num" colspan="5" style="text-align:center; color:var(--text-mute);">${x.off ? 'تعطیل' : 'بدون ثبت'}</td></tr>`;
+    const bar = x.perf === null ? '' : `<span class="ms-bar"><i style="width:${Math.min(x.perf/1.2,1)*100}%; background:${pc(x.perf)};"></i></span>`;
+    return `<tr><td>${esc(x.date)} <span class="hint" style="margin:0;">${esc(x.wd)}</span>${x.off ? ' 🌙' : ''}</td>
+      <td class="num">${x.has ? fmt(x.avail,0) + (x.est ? '*' : '') + `<div class="hint" style="margin:0; font-size:10.5px;">${fmt(x.hc,0)} نفر × ${fmt(x.hrs,1)} ساعت</div>` : '—'}</td>
+      <td class="num"><b>${x.has ? fmt(x.out,0) : '—'}</b></td><td class="num">${x.scrap ? fmt(x.scrap,0) : '—'}</td><td class="num">${x.rework ? fmt(x.rework,0) : '—'}</td>
+      <td class="num" style="color:${pc(x.perf)}; font-weight:700; white-space:nowrap;">${x.perf === null ? '—' : pct(x.perf,0)} ${bar}</td></tr>`; }).join('');
+  const t = Z.tot;
+  return `<div class="card" id="monthSum" style="margin-bottom:14px;">
+    <div class="flexbar"><h3 style="margin:0;">📅 خلاصه‌ی روزانه‌ی ماه — ${esc(monthLabel(Z.mk))}</h3><span class="no-print"><button type="button" class="btn btn-primary btn-sm" id="monthSumXlsx">⬇️ خروجی اکسل</button></span></div>
+    <div class="table-wrap" style="margin-top:10px;"><table style="min-width:0;"><thead><tr><th>تاریخ</th><th class="num">زمان در دسترس<br><span class="hint" style="margin:0;">نفر-ساعت</span></th><th class="num">تولید<br><span class="hint" style="margin:0;">قطعه</span></th><th class="num">ضایعات<br><span class="hint" style="margin:0;">قطعه</span></th><th class="num">دوباره‌کاری<br><span class="hint" style="margin:0;">قطعه</span></th><th class="num">عملکرد نسبت به زمان در دسترس</th></tr></thead>
+      <tbody>${rows}<tr style="font-weight:800; background:rgba(255,255,255,.05);"><td>جمع ماه (${fmt(Z.nAct,0)} روز ثبت‌شده)</td><td class="num">${fmt(t.avail,0)}</td><td class="num">${fmt(t.out,0)}</td><td class="num">${fmt(t.scrap,0)}</td><td class="num">${fmt(t.rework,0)}</td><td class="num" style="color:${pc(t.perf)};">${t.perf === null ? '—' : pct(t.perf,1)}</td></tr></tbody></table></div>
+    <div class="hint" style="margin:8px 0 0; line-height:1.9;">زمان در دسترس = نفرات روز × ساعت شیفت${Z.days.some(x=>x.est) ? ' (* نفرات آن روز ثبت نشده و از تعداد استاندارد استفاده شده)' : ''}. عملکرد = تولید × نفر-ساعت استانداردِ هر قطعه ÷ زمان در دسترس${Z.std === null ? ' — استاندارد فرایند تعریف نشده، پس عملکرد محاسبه نمی‌شود' : ''}. ضایعات فقط دورریز است؛ جداسازی در این جدول نیامده.</div></div>`;
+}
+function monthSummaryXlsx_(){
+  ensureXLSX_().then(()=>{
+    const Z = monthDaySummary_(), n = Z.days.length, last = n + 1, tr = n + 2;
+    const head = ['تاریخ','روز','زمان در دسترس (نفر-ساعت)','تولید (قطعه)','ضایعات (قطعه)','دوباره‌کاری (قطعه)','عملکرد نسبت به زمان در دسترس','نفرات','ساعت شیفت','نفر-ساعت استاندارد هر قطعه'];
+    const aoa = [head].concat(Z.days.map(x=>[x.date, x.wd + (x.off ? ' (تعطیل)' : ''), null, x.has ? x.out : null, (x.has || x.scrap) ? x.scrap : null, (x.has || x.rework) ? x.rework : null, null, x.has ? x.hc : null, x.has ? x.hrs : null, x.has ? Z.std : null]));
+    aoa.push(['جمع ماه', '', null, null, null, null, null, null, null, null]);
+    const ws = XLSX.utils.aoa_to_sheet(aoa), put = (a, o)=>{ ws[a] = o; };
+    Z.days.forEach((x,i)=>{ const r = i + 2;
+      if(x.has){ put('C'+r, { t:'n', f:`H${r}*I${r}`, v:x.avail, z:'#,##0' }); put('G'+r, { t:'n', f:`IF(AND(C${r}>0,D${r}>0,J${r}>0),D${r}*J${r}/C${r},"")`, v:x.perf === null ? '' : x.perf, z:'0.0%' }); ws['D'+r].z = '#,##0'; }
+    });
+    const T = Z.tot; put('C'+tr, { t:'n', f:`SUM(C2:C${last})`, v:T.avail, z:'#,##0' }); put('D'+tr, { t:'n', f:`SUM(D2:D${last})`, v:T.out, z:'#,##0' }); put('E'+tr, { t:'n', f:`SUM(E2:E${last})`, v:T.scrap, z:'#,##0' }); put('F'+tr, { t:'n', f:`SUM(F2:F${last})`, v:T.rework, z:'#,##0' });
+    put('G'+tr, { t:'n', f:`IFERROR(SUMPRODUCT((C2:C${last}>0)*(D2:D${last}>0)*D2:D${last}*J2:J${last})/SUMPRODUCT((C2:C${last}>0)*(D2:D${last}>0)*C2:C${last}),"")`, v:T.perf === null ? '' : T.perf, z:'0.0%' });
+    ws['!ref'] = 'A1:J' + tr; ws['!cols'] = [14,16,18,14,14,16,20,10,12,18].map(w=>({ wch:w })); ws['!freeze'] = { xSplit:0, ySplit:1 };
+    const wb = XLSX.utils.book_new(); wb.Workbook = { Views:[{ RTL:true }] }; XLSX.utils.book_append_sheet(wb, ws, 'خلاصه ماه');
+    XLSX.writeFile(wb, 'ParsNikan_MonthSummary_' + Z.mk.replace('/','-') + '.xlsx');
+    toast('خروجی اکسل خلاصه‌ی ' + monthLabel(Z.mk) + ' ساخته شد.', 'ok');
+  }).catch(e=>{ console.error(e); toast('ساخت فایل اکسل ناموفق بود — اینترنت را بررسی کنید.', 'err'); });
+}
+function monthSummaryBind_(){ const b = document.getElementById('monthSumXlsx'); if(b) b.addEventListener('click', monthSummaryXlsx_); }
 function renderCover(){
   if(coverClockTimer){ clearInterval(coverClockTimer); coverClockTimer = null; }
   const X = execSnapshot_(), K = X.K, M = X.M, rows = X.rows;
@@ -5244,6 +5300,8 @@ function renderCover(){
       ${coverBarList('🗑️','۳ علت اصلی ضایعات', wasteReasons.slice(0,3), 'عدد', 'wastetype')}
     </div>
 
+    ${monthDaySummaryHtml_()}
+
     <div class="exec-foot" style="font-size:11.5px; color:#8b98b5; line-height:1.9; border-top:1px solid rgba(255,255,255,.08); padding-top:10px;">
       <b style="color:#c7d0e3;">تعریف‌ها:</b>
       تحقق = ارسال به انبار ÷ برنامه ماه (هم‌مبنای اکسل) · پیش‌بینی = ارسال تا امروز + ${fmt(X.remDays,0)} روز کاری باقی‌مانده × میانگین ۱۰ روز اخیر ارسال${X.avgRecent !== null ? ' (' + fmt(X.avgRecent,0) + ' در روز)' : ''} ·
@@ -5252,7 +5310,7 @@ function renderCover(){
     </div>
   </div>`;
 
-  bindMonthBar(); an_addPrintBtn('گزارش مدیریت ارشد — وضعیت واحد'); coverClockStart_();
+  bindMonthBar(); an_addPrintBtn('گزارش مدیریت ارشد — وضعیت واحد'); coverClockStart_(); monthSummaryBind_();
 
   // ---- نمودار مسیر تجمعی: واقعی، مسیر لازم (بر پایه‌ی روزهای کاری)، پیش‌بینی، و خط برنامه
   if(X.lastDate && X.plan){
